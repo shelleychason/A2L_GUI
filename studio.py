@@ -47,10 +47,13 @@ class Studio:
         ttk.Label(filters,text='  搜索名称 / 注释  ').pack(side='left');ttk.Entry(filters,textvariable=self.query,width=22).pack(side='left')
         actions=ttk.Frame(filters);actions.pack(side='right')
         for t,f in [('新增',lambda:self.form()),('编辑',self.edit),('删除',self.delete)]:btn(actions,t,f)
-        self.vtree=DataGrid(self.vars,[('name','变量名称',300),('kind','类别',132),('address','ECU 地址',106),('dtype','类型 / 记录布局',145),('low','下限',80),('high','上限',80),('comment','注释',130)])
+        self.vtree=DataGrid(self.vars,[('name','变量名称',300),('kind','类别',132),('address','ECU 地址',106),('dtype','类型 / 记录布局',145),('low','下限',80),('high','上限',80),('comment','注释',130)],multiple=True)
         self.vtree.on_open=self.edit
+        self.vtree.bind('<Delete>',lambda _:self.delete())
         foot=ttk.Frame(self.vars);foot.pack(fill='x',pady=(5,0))
         self.varinfo=tk.StringVar();ttk.Label(foot,textvariable=self.varinfo).pack(side='left')
+        self.vtree.bind('<<TreeviewSelect>>',lambda _:self.variable_count())
+        ttk.Label(foot,text='Ctrl 多选 · Shift 连选 · Ctrl+A 全选筛选结果 · Delete 删除').pack(side='right')
         for s in (self.mod,self.kind,self.query):s.trace_add('write',lambda *_:self.refresh_vars())
         sb=ttk.Frame(self.symtab);sb.pack(fill='x',pady=(0,8))
         self.squery=tk.StringVar();ttk.Label(sb,text='符号名  ').pack(side='left');ttk.Entry(sb,textvariable=self.squery,width=28).pack(side='left')
@@ -178,24 +181,34 @@ class Studio:
             values.append((b.name,b.kind,v['address'],v['dtype'],v['low'],v['high'],v['comment']))
             self.visible.append(b)
         self.vtree.set_rows(values)
-        self.varinfo.set(f'{len(self.visible):,} 项  ·  文件共 {len(self.doc.variables):,} 个变量与轴点')
+        self.variable_count()
+
+    def variable_count(self):
+        if self.doc:
+            self.varinfo.set(f'{len(self.visible):,} 项  ·  已选 {len(self.vtree.selection()):,}  ·  文件共 {len(self.doc.variables):,} 项')
 
     def selected(self):
         s=self.vtree.selection()
-        if not s:mb.showinfo('选择变量','请在表格中选择一行。');return None
-        return self.visible[int(s[0])]
+        if not s:mb.showinfo('选择变量','请先在表格中选择变量。')
+        return [self.visible[int(i)] for i in s]
 
     def edit(self):
         if self.ready():
-            b=self.selected()
-            if b:self.form(b=b)
+            chosen=self.selected()
+            if len(chosen)==1:self.form(b=chosen[0])
+            elif chosen:mb.showinfo('编辑变量','编辑属性时请选择一个变量。')
 
     def delete(self):
         if not self.ready():return
-        b=self.selected()
-        if b and mb.askyesno('删除变量',f'删除 {b.name} 及支持的列表引用？可撤销。'):
-            try:self.change(self.doc.remove(b),'已删除 '+b.name)
+        chosen=self.selected()
+        if not chosen:return
+        count=len(chosen)
+        sample='\n'.join(b.name for b in chosen[:6])
+        if count>6:sample+=f'\n… 另有 {count-6} 项'
+        if mb.askyesno('删除所选变量',f'从模块 {self.mod.get()} 删除选中的 {count} 项？\n\n{sample}\n\n相关列表引用会同步清理，整批可一次撤销。',default='no'):
+            try:self.change(self.doc.remove_many(chosen),f'已删除 {count} 项，可一次撤销')
             except Exception as e:mb.showerror('无法删除',str(e))
+        return 'break'
 
     def dialog(self,title):
         w=tk.Toplevel(self.root);w.title(title);w.transient(self.root);w.grab_set()

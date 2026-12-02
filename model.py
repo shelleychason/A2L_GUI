@@ -163,4 +163,27 @@ class Document:
         return refs
 
     def remove(self,b):
-        return self.changed([(b.start,b.end,'')]+[(t.start(),t.end(),'') for _,t in self.refs(b)])
+        return self.remove_many([b])
+
+    def remove_many(self, blocks):
+        targets=set(blocks)
+        if not targets:return self
+        if not targets.issubset(self.variables):raise ValueError('所选变量已发生变化，请重新选择')
+        names={}
+        for b in targets:names.setdefault(b.parent,set()).add(b.name)
+        edits=[(b.start,b.end,'') for b in targets]
+        for owner in self.blocks:
+            scope=owner
+            while scope and scope not in targets and scope.kind!='MODULE':
+                scope=scope.parent
+            # References inside a deleted variable disappear along with that variable.
+            if scope not in names:continue
+            refs=[t for t in owner.tokens if t.group() in names[scope]]
+            if not refs:continue
+            if owner.kind not in REFLIST:
+                raise ValueError(f'{owner.kind} 仍引用 {refs[0].group()}，本次未删除任何变量。请先处理该依赖。')
+            if len(refs)==len(owner.tokens) and owner.kind in ('REF_MEASUREMENT','REF_CHARACTERISTIC') and owner.parent.kind=='GROUP':
+                edits.append((owner.start,owner.end,''))
+            else:
+                edits.extend((t.start(),t.end(),'') for t in refs)
+        return self.changed(edits)
