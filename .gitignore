@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.venv/
+build/
+dist/
+# Local ECU data and generated measurement descriptions
+*.a2l
+*.elf
+*.map
+*.axf
+*.blf
+*.mf4
+*.mat
