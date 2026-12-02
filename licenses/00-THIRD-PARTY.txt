@@ -1,0 +1,13 @@
+A2L Studio uses the unmodified a2ltool 3.4.2 Windows command-line executable.
+Copyright (c) 2021 Daniel Thaler.
+Project: https://github.com/DanielT/a2ltool
+Distribution: https://pypi.org/project/a2ltool/3.4.2/
+Upstream license: MIT OR Apache-2.0. This distribution uses the MIT option.
+See LICENSE-MIT for the complete copyright, permission notice and disclaimer.
+LICENSE-APACHE is also supplied as published by upstream.
+
+A2L Studio invokes a2ltool as a separate process for merging, consistency
+checks, and DWARF-assisted variable and address processing. This attribution
+applies to the upstream tool and does not assign a license to the GUI.
+
+Other bundled notices include pyelftools, Python and Tk.

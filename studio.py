@@ -10,6 +10,8 @@ from model import TYPES, KINDS
 from symbol_import import prepare, import_rows
 
 from grid import DataGrid
+import engine_update
+from engine import ENGINE, ENGINE_VERSION
 
 def btn(parent,text,cmd,accent=False):
     b=ttk.Button(parent,text=text,command=cmd,style='Accent.TButton' if accent else 'TButton')
@@ -29,6 +31,9 @@ class Studio:
         head=tk.Frame(root,bg='#153b51',padx=18,pady=12);head.pack(fill='x')
         tk.Label(head,text='A2L Studio',fg='white',bg='#153b51',font=('Segoe UI',19,'bold')).pack(side='left')
         self.filelabel=tk.Label(head,text='尚未打开 A2L',fg='#d8eaec',bg='#153b51',font=('Microsoft YaHei UI',10));self.filelabel.pack(side='right')
+        self.update_state=tk.StringVar(value='尚未检查')
+        self.update_results=queue.Queue();self.checking=False
+        ttk.Button(head,text='引擎与许可',command=self.engine_info).pack(side='left',padx=16)
         bar=ttk.Frame(root,padding=(12,9));bar.pack(fill='x')
         for title,fn,primary in [('打开 A2L',self.open,True),('另存为…',self.save,False),('合并 A2L…',self.merge_dialog,False),('加载 ELF / MAP',self.symbols,False),('更新地址…',self.update,True),('检查',self.check,False),('撤销',self.revert,False)]:
             btn(bar,title,fn,primary)
@@ -61,6 +66,43 @@ class Studio:
         root.protocol('WM_DELETE_WINDOW',self.close)
         root.bind('<Control-o>',lambda e:self.open());root.bind('<Control-Shift-S>',lambda e:self.save())
         root.after(80,self.poll)
+        if not engine_update.DISABLED.exists():root.after(1000,self.check_engine)
+
+    def check_engine(self):
+        if self.checking:return
+        self.checking=True;self.update_state.set('正在检查 PyPI…')
+        def worker():
+            try:msg=engine_update.check()
+            except Exception as exc:msg='未更新，继续使用当前引擎。'+str(exc)[:200]
+            self.update_results.put(msg)
+        threading.Thread(target=worker,daemon=True).start()
+
+    def engine_info(self):
+        w=self.dialog('引擎与开源许可')
+        box=ttk.Frame(w,padding=14);box.pack(fill='both',expand=True)
+        built=engine_update.BUNDLED
+        ttk.Label(box,text=f'a2ltool {ENGINE_VERSION}  ·  内置版本 {built}').pack(anchor='w')
+        ttk.Label(box,text='Copyright (c) 2021 Daniel Thaler\nhttps://github.com/DanielT/a2ltool\nA2L Studio 通过命令行调用上游程序，随附版本按 MIT 许可分发。').pack(anchor='w',pady=6)
+        enabled=tk.BooleanVar(value=not engine_update.DISABLED.exists())
+        def toggle():
+            try:
+                if enabled.get():engine_update.DISABLED.unlink(missing_ok=True)
+                else:
+                    engine_update.CACHE.mkdir(parents=True,exist_ok=True)
+                    engine_update.DISABLED.touch()
+            except OSError as exc:
+                enabled.set(not engine_update.DISABLED.exists());mb.showerror('设置保存失败',str(exc),parent=w)
+        ttk.Checkbutton(box,text='启动时自动检查并下载兼容的引擎更新',variable=enabled,command=toggle).pack(anchor='w')
+        ttk.Label(box,textvariable=self.update_state,wraplength=560).pack(anchor='w',pady=5)
+        ttk.Button(box,text='立即检查',command=self.check_engine).pack(anchor='w')
+        text=tk.Text(box,width=78,height=17,wrap='word');text.pack(fill='both',expand=True,pady=8)
+        base=engine_update.ROOT/'licenses'
+        paths=list(sorted(base.glob('*')))
+        if ENGINE.parent!=engine_update.ROOT:
+            paths+=list(sorted(p for p in ENGINE.parent.iterdir() if p.name.upper().startswith(('LICENSE','NOTICE'))))
+        for path in paths:
+            if path.is_file():text.insert('end',path.name+'\n'+path.read_text(encoding='utf-8',errors='replace')+'\n\n')
+        text.configure(state='disabled')
 
     def job(self,msg,work,finish):
         if self.busy:return
@@ -71,6 +113,9 @@ class Studio:
         threading.Thread(target=worker,daemon=True).start()
 
     def poll(self):
+        try:
+            self.update_state.set(self.update_results.get_nowait());self.checking=False
+        except queue.Empty:pass
         try:
             fn,res,err=self.queue.get_nowait();self.busy=False;self.root.config(cursor='')
             if err: self.status.set('操作未完成');mb.showerror('操作未完成',err)
@@ -307,6 +352,15 @@ class Studio:
         if note.startswith('调试信息解析失败'):ttk.Label(w,text=note[:240],wraplength=850).pack()
 
 if __name__=='__main__':
+    if sys.argv[1:]==['--self-test']:
+        from symbol_import import EMPTY
+        root=tk.Tk();root.withdraw()
+        try:
+            checked,_=run(Document(EMPTY),['--check','--strict'])
+            if not checked.modules or not (engine_update.ROOT/'licenses'/'LICENSE-MIT').is_file():
+                raise RuntimeError('Engine or license self-test failed')
+        finally:root.destroy()
+        sys.exit(0)
     root=tk.Tk(); app=Studio(root)
     if len(sys.argv)==2:root.after(100,lambda:app.open_path(Path(sys.argv[1]).resolve()))
     root.mainloop()

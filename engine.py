@@ -9,7 +9,8 @@ import tempfile
 from model import Document, decode, integer, unquote
 
 ROOT=Path(__file__).resolve().parent
-ENGINE=(Path(sys.executable).parent if getattr(sys,'frozen',False) else ROOT)/'a2ltool.exe'
+from engine_update import active
+ENGINE_VERSION,ENGINE=active()
 sys.path.insert(0,str(ROOT/'vendor'))
 from elftools.elf.elffile import ELFFile
 
